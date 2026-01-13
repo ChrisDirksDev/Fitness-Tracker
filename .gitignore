@@ -36,3 +36,4 @@ lerna-debug.log*
 # Prisma
 backend/prisma/migrations/
 
+.vercel

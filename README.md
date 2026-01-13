@@ -82,7 +82,7 @@ Fitness Tracker/
    - Format: `postgresql://postgres.[ref]:[password]@aws-0-[region].pooler.supabase.com:6543/postgres?pgbouncer=true`
 4. Save this URL for later use
 
-#### 2. Backend Setup
+#### 2. Backend Setup (Prisma & Database)
 
 1. Navigate to the backend directory:
 ```bash
@@ -96,11 +96,19 @@ npm install
 
 3. Create a `.env` file in the backend directory:
 ```env
-# Use Supabase connection pooling URL
+# For migrations: Use DIRECT connection URL (port 5432)
+DIRECT_URL="postgresql://postgres.[ref]:[password]@aws-0-[region].pooler.supabase.com:5432/postgres"
+
+# For application runtime: Use connection pooling URL (port 6543)
 DATABASE_URL="postgresql://postgres.[ref]:[password]@aws-0-[region].pooler.supabase.com:6543/postgres?pgbouncer=true&connection_limit=1"
+
 JWT_SECRET="your-super-secret-jwt-key-change-this-in-production"
-PORT=5000
 ```
+
+**Important**: 
+- `DIRECT_URL` is used by Prisma migrations (requires direct connection, port 5432)
+- `DATABASE_URL` is used by the application at runtime (uses connection pooling, port 6543)
+- Get both URLs from Supabase Dashboard > Project Settings > Database
 
 4. Generate Prisma client:
 ```bash
@@ -117,12 +125,7 @@ npm run prisma:migrate
 npm run seed
 ```
 
-7. Start the development server:
-```bash
-npm run dev
-```
-
-The backend API will be available at `http://localhost:5000`
+**Note**: The backend folder now only contains Prisma configuration and utilities. API routes are in the `api/` directory and run as Vercel serverless functions.
 
 #### 3. Frontend Setup
 
@@ -138,7 +141,8 @@ npm install
 
 3. Create a `.env` file in the frontend directory (optional, for local dev):
 ```env
-VITE_API_URL=http://localhost:5000/api
+# For local development with Vercel CLI, use:
+VITE_API_URL=http://localhost:3000/api
 ```
 
 4. Start the development server:
@@ -147,6 +151,22 @@ npm run dev
 ```
 
 The frontend will be available at `http://localhost:3000`
+
+#### 4. Local Development with Vercel CLI
+
+For local development that matches the production environment:
+
+1. Install Vercel CLI globally:
+```bash
+npm i -g vercel
+```
+
+2. From the project root, run:
+```bash
+vercel dev
+```
+
+This will start a local server that mimics Vercel's serverless environment, with API routes available at `http://localhost:3000/api/*`
 
 ### Vercel Deployment
 
@@ -175,21 +195,55 @@ vercel
    - Go to your project settings in Vercel
    - Navigate to **Environment Variables**
    - Add the following:
-     - `DATABASE_URL`: Your Supabase connection pooling URL
+     - `DATABASE_URL`: Your Supabase connection pooling URL (port 6543) - **for application runtime**
+     - `DIRECT_URL`: Your Supabase direct connection URL (port 5432) - **for Prisma migrations during build**
      - `JWT_SECRET`: A strong random secret (generate with `openssl rand -base64 32`)
+   
+   **Note**: Vercel will use `DIRECT_URL` during the build process for Prisma migrations, and `DATABASE_URL` for the running application.
 
 #### 3. Run Database Migrations on Supabase
 
-Before deploying, ensure your database schema is up to date:
+Before deploying, ensure your database schema is up to date. You have two options:
 
+**Option A: Using Prisma Migrations (requires IP allowlist)**
+
+1. **Enable IP access in Supabase:**
+   - Go to Supabase Dashboard > Project Settings > Database
+   - Under "Network Restrictions" or "Connection Pooling"
+   - Add your current IP address to the allowlist, OR
+   - Temporarily disable IP restrictions for migrations
+
+2. **Run migrations:**
 ```bash
 cd backend
-# Set DATABASE_URL in your environment
-export DATABASE_URL="your-supabase-connection-pooling-url"
+# DIRECT_URL should already be set in .env
 npm run prisma:migrate deploy
 ```
 
-Or use Supabase's migration tools in their dashboard.
+**Option B: Using Supabase SQL Editor (if IP restrictions can't be changed)**
+
+1. Generate the migration SQL:
+```bash
+cd backend
+npm run prisma:migrate dev --create-only --name init
+# This creates migration files without applying them
+```
+
+2. Copy the SQL from the migration file in `backend/prisma/migrations/`
+
+3. Go to Supabase Dashboard > SQL Editor
+
+4. Paste and run the SQL statements
+
+5. Mark the migration as applied:
+```bash
+npx prisma migrate resolve --applied <migration-name>
+```
+
+**Note**: 
+- Migrations use `DIRECT_URL` (port 5432) for direct connection
+- Application uses `DATABASE_URL` (port 6543) for connection pooling
+- If direct connection is blocked, use Option B or configure IP allowlist
 
 #### 4. Important Notes for Vercel Deployment
 
@@ -263,16 +317,24 @@ The application uses the following main models:
 
 ### Running in Development Mode
 
-Backend:
+**Recommended: Use Vercel CLI for local development** (matches production environment):
 ```bash
-cd backend
-npm run dev
+vercel dev
 ```
 
-Frontend:
+This runs both frontend and API routes locally.
+
+**Alternative: Separate frontend/backend development**
+
+Frontend only:
 ```bash
 cd frontend
 npm run dev
+```
+
+For API routes, use Vercel CLI from project root:
+```bash
+vercel dev
 ```
 
 ### Building for Production
@@ -344,7 +406,8 @@ npm run build
 ### Environment Variables
 
 **Required for Production (set in Vercel Dashboard):**
-- `DATABASE_URL`: Supabase connection pooling URL (port 6543)
+- `DATABASE_URL`: Supabase connection pooling URL (port 6543) - used by application at runtime
+- `DIRECT_URL`: Supabase direct connection URL (port 5432) - used by Prisma migrations during build
 - `JWT_SECRET`: Strong random secret for JWT signing
 
 **Optional:**
@@ -359,22 +422,30 @@ This app uses Supabase's connection pooling feature, which is essential for serv
    - Without pooling, you'll quickly exhaust database connections
    - Supabase's pooler (PgBouncer) manages connection reuse
 
-2. **Connection URL Format:**
-   ```
-   postgresql://postgres.[ref]:[password]@aws-0-[region].pooler.supabase.com:6543/postgres?pgbouncer=true&connection_limit=1
-   ```
+2. **Connection URLs:**
+   - **For Application Runtime** (`DATABASE_URL`): Connection pooling URL
+     ```
+     postgresql://postgres.[ref]:[password]@aws-0-[region].pooler.supabase.com:6543/postgres?pgbouncer=true&connection_limit=1
+     ```
+   - **For Migrations** (`DIRECT_URL`): Direct connection URL
+     ```
+     postgresql://postgres.[ref]:[password]@aws-0-[region].pooler.supabase.com:5432/postgres
+     ```
 
-3. **Getting the URL:**
+3. **Getting the URLs:**
    - Supabase Dashboard > Project Settings > Database
-   - Use the "Connection Pooling" URL (not the direct connection URL)
-   - Port should be **6543** (pooler) not **5432** (direct)
+   - **Connection Pooling** tab: Use for `DATABASE_URL` (port 6543)
+   - **Connection String** tab: Use for `DIRECT_URL` (port 5432)
+   - Both URLs are needed: pooling for runtime, direct for migrations
 
 ### Troubleshooting
 
 **Database Connection Issues:**
-- Ensure you're using the connection pooling URL (port 6543)
-- Check that `pgbouncer=true` is in the connection string
-- Verify environment variables are set in Vercel dashboard
+- **For migrations**: Use `DIRECT_URL` with direct connection (port 5432)
+- **For application**: Use `DATABASE_URL` with connection pooling (port 6543)
+- Check that `pgbouncer=true` is in the `DATABASE_URL` connection string
+- Verify both environment variables are set in Vercel dashboard
+- Ensure you're using the correct port for each URL (5432 for direct, 6543 for pooling)
 
 **Build Failures:**
 - Ensure Prisma client is generated: `cd backend && npm run prisma:generate`
