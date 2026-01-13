@@ -1,0 +1,160 @@
+// Prisma schema for Fitness Tracker
+// This schema defines all database models for the application
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// User model - stores authentication and profile information
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  password      String
+  name          String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  
+  // User preferences
+  unitPreference String   @default("metric") // "metric" or "imperial"
+  dailyCalorieGoal Int?  // Optional daily calorie goal
+  
+  // Relations
+  workouts      Workout[]
+  meals         Meal[]
+  progressEntries ProgressEntry[]
+  habits        Habit[]
+  
+  @@map("users")
+}
+
+// Workout model - represents a single workout session
+model Workout {
+  id          String    @id @default(uuid())
+  userId      String
+  name        String?   // Optional workout name/template name
+  notes       String?   // Optional notes about the workout
+  date        DateTime  @default(now())
+  duration    Int?      // Duration in minutes
+  caloriesBurned Int?   // Estimated calories burned
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  exercises   Exercise[]
+  
+  @@map("workouts")
+  @@index([userId, date])
+}
+
+// Exercise model - individual exercises within a workout
+model Exercise {
+  id          String    @id @default(uuid())
+  workoutId   String
+  name        String    // Exercise name (e.g., "Bench Press")
+  sets        Int       // Number of sets
+  reps        Int       // Reps per set (or duration for cardio)
+  weight      Float?    // Weight in kg (or lbs based on user preference)
+  restSeconds Int?      // Rest time between sets in seconds
+  notes       String?   // Exercise-specific notes
+  order       Int       // Order within the workout
+  createdAt   DateTime  @default(now())
+  
+  workout     Workout   @relation(fields: [workoutId], references: [id], onDelete: Cascade)
+  
+  @@map("exercises")
+  @@index([workoutId])
+}
+
+// Food model - reference database of foods with nutritional information
+model Food {
+  id          String    @id @default(uuid())
+  name        String
+  brand       String?   // Optional brand name
+  calories    Int       // Calories per 100g
+  protein     Float     // Protein per 100g (grams)
+  carbs       Float     // Carbs per 100g (grams)
+  fat         Float     // Fat per 100g (grams)
+  fiber       Float?    // Fiber per 100g (grams)
+  servingSize Float     @default(100) // Default serving size in grams
+  createdAt   DateTime  @default(now())
+  
+  meals       Meal[]
+  
+  @@map("foods")
+  @@index([name])
+}
+
+// Meal model - represents a meal entry with food items
+model Meal {
+  id          String    @id @default(uuid())
+  userId      String
+  foodId      String
+  quantity    Float     // Quantity in grams
+  mealType    String    // "breakfast", "lunch", "dinner", "snack"
+  date        DateTime  @default(now())
+  notes       String?
+  createdAt   DateTime  @default(now())
+  
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  food        Food      @relation(fields: [foodId], references: [id])
+  
+  @@map("meals")
+  @@index([userId, date])
+}
+
+// ProgressEntry model - tracks weight and other progress metrics
+model ProgressEntry {
+  id          String    @id @default(uuid())
+  userId      String
+  date        DateTime  @default(now())
+  weight      Float?    // Weight in kg
+  bodyFat     Float?    // Body fat percentage
+  muscleMass  Float?    // Muscle mass in kg
+  notes       String?
+  createdAt   DateTime  @default(now())
+  
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("progress_entries")
+  @@index([userId, date])
+  @@unique([userId, date])
+}
+
+// Habit model - daily habits that users can track
+model Habit {
+  id          String    @id @default(uuid())
+  userId      String
+  name        String    // Habit name (e.g., "Drink 8 glasses of water")
+  description String?   // Optional description
+  color       String    @default("#3B82F6") // Color for UI display
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  completions HabitCompletion[]
+  
+  @@map("habits")
+  @@index([userId])
+}
+
+// HabitCompletion model - tracks daily completions of habits
+model HabitCompletion {
+  id          String    @id @default(uuid())
+  habitId     String
+  date        DateTime  @default(now())
+  completed   Boolean   @default(true)
+  notes       String?
+  createdAt   DateTime  @default(now())
+  
+  habit       Habit     @relation(fields: [habitId], references: [id], onDelete: Cascade)
+  
+  @@map("habit_completions")
+  @@index([habitId, date])
+  @@unique([habitId, date])
+}
+
